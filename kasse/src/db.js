@@ -49,6 +49,12 @@ function nachruesten() {
     `);
   }
 
+  // Privatanteil auf einem Beleg gibt es seit Ende November 2026.
+  const beleg = spalten('belege');
+  if (beleg.length && !beleg.includes('privat_rappen')) {
+    db.exec('ALTER TABLE belege ADD COLUMN privat_rappen INTEGER NOT NULL DEFAULT 0');
+  }
+
   // Adresse fuer die QR-Rechnung gibt es seit Herbst 2026.
   const konto = spalten('benutzer');
   if (konto.length && !konto.includes('zahlname')) {

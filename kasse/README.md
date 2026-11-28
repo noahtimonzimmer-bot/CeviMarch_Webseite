@@ -103,6 +103,12 @@ zusteht.
 - Ein grosser Knopf: *Beleg erfassen*
 - *Ausgelegt von* ist eine Auswahl aus derselben Liste. Hat jemand anderes
   bezahlt, wählt man einfach dessen Namen
+- **Privates mitgekauft?** Den ganzen Betrag laut Kassenzettel eintragen und
+  bei *Davon privat*, was für einen selbst war. In die Kasse und ins
+  Kassenbuch zählt nur der Rest; zurückbezahlt wird auch nur der. Der Beleg
+  stimmt trotzdem mit dem Kassenzettel überein, weil beide Beträge
+  gespeichert sind. Das geht nur bei *privat ausgelegt* – wer mit Kassengeld
+  zahlt, kauft damit nichts Privates
 - Beleg mit dem Handy fotografieren (oder PDF hochladen), Betrag, Datum,
   Beschreibung und Laden erfassen
 - Die eigenen Belege dieses Geräts ansehen. Solange sie noch nicht geprüft

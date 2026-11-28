@@ -115,6 +115,8 @@ router.get('/:kasseId/excel', async (req, res) => {
     { header: 'Bezahlt mit', key: 'zahlungsart', width: 18 },
     { header: 'Ausgelegt von', key: 'person', width: 20 },
     { header: 'Betrag CHF', key: 'betrag', width: 14 },
+    { header: 'Laut Beleg CHF', key: 'total', width: 15 },
+    { header: 'Davon privat CHF', key: 'privat', width: 16 },
     { header: 'Status', key: 'status', width: 12 },
     { header: 'Zurückerstattet', key: 'rueck', width: 16 },
     { header: 'Fotos', key: 'dateien', width: 8 }
@@ -130,11 +132,15 @@ router.get('/:kasseId/excel', async (req, res) => {
       zahlungsart: ZAHLUNGSART_TEXT[beleg.zahlungsart] || beleg.zahlungsart,
       person: beleg.person || '',
       betrag: alsZahl(beleg.betrag_rappen),
+      total: alsZahl(beleg.betrag_rappen + (beleg.privat_rappen || 0)),
+      privat: beleg.privat_rappen ? alsZahl(beleg.privat_rappen) : null,
       status: STATUS_TEXT[beleg.status] || beleg.status,
       rueck: beleg.rueckerstattet_am || (beleg.zahlungsart === 'privat' ? 'offen' : '–'),
       dateien: beleg.anzahl_dateien
     });
     geld(z.getCell('betrag'));
+    geld(z.getCell('total'));
+    if (beleg.privat_rappen) geld(z.getCell('privat'));
     if (beleg.status === 'abgelehnt') z.font = { strike: true, color: { argb: 'FF888888' } };
     if (beleg.status === 'offen') z.getCell('status').font = { color: { argb: 'FFD21A37' }, bold: true };
   }
@@ -275,7 +281,9 @@ router.get('/:kasseId/druck', (req, res) => {
             <div>${escape(datumCH(b.datum))} · ${escape(kasse.name)}${b.haendler ? ` · ${escape(b.haendler)}` : ''}</div>
             <div>${escape(ZAHLUNGSART_TEXT[b.zahlungsart] || b.zahlungsart)}${b.person ? ` · ${escape(b.person)}` : ''}${b.status === 'offen' ? ' · noch nicht geprüft' : ''}</div>
           </div>
-          <div class="betrag-gross">CHF ${ausRappen(b.betrag_rappen)}</div>
+          <div class="betrag-gross">CHF ${ausRappen(b.betrag_rappen)}${b.privat_rappen
+            ? `<div class="privat">Beleg ${ausRappen(b.betrag_rappen + b.privat_rappen)}, davon privat ${ausRappen(b.privat_rappen)}</div>`
+            : ''}</div>
         </header>
         <div class="bilder">${bilder}</div>
       </section>`;
@@ -321,7 +329,8 @@ router.get('/:kasseId/druck', (req, res) => {
   .nummer { font-size: 15px; font-weight: 700; background: #15161a; color: #fff;
             padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
   .kopf-zeilen { font-size: 12px; line-height: 1.5; }
-  .betrag-gross { font-size: 20px; font-weight: 700; white-space: nowrap; }
+  .betrag-gross { font-size: 20px; font-weight: 700; white-space: nowrap; text-align: right; }
+  .betrag-gross .privat { font-size: 11px; font-weight: 400; color: #555; }
   .bilder img { max-width: 100%; max-height: 220mm; object-fit: contain; display: block; margin: 0 auto 6mm; }
   .kein-beleg, .pdf-hinweis { color: #87888f; font-style: italic; font-size: 12px; }
   .druckleiste { background: #f4f4f6; border: 1px solid #e3e3e6; padding: 10px 14px;

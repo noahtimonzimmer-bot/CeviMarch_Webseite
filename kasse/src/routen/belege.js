@@ -74,7 +74,7 @@ router.get('/meine', (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT b.id, b.nummer, b.jahr, b.datum, b.betrag_rappen, b.beschreibung,
+        `SELECT b.id, b.nummer, b.jahr, b.datum, b.betrag_rappen, b.privat_rappen, b.beschreibung,
                 b.status, b.person, b.zahlungsart, b.erstellt_am,
                 k.name AS kasse_name, k.farbe AS kasse_farbe,
                 (SELECT COUNT(*) FROM beleg_dateien d WHERE d.beleg_id = b.id) AS anzahl_dateien
@@ -110,6 +110,34 @@ router.get('/:id/vorschau', (req, res) => {
   fs.createReadStream(pfad).pipe(res);
 });
 
+// ------------------------------------------------------------ Privatanteil
+
+/**
+ * Liest Betrag und Privatanteil. "betrag" ist das Total auf dem Kassenzettel,
+ * "privat" was davon privat war. In die Kasse zaehlt nur die Differenz.
+ * Privates gibt es nur bei privat ausgelegten Belegen - wer mit Kassengeld
+ * bezahlt, kauft nichts Privates damit.
+ */
+function betraegeLesen(body, zahlungsart, bisher = null) {
+  const total = body?.betrag !== undefined
+    ? zuRappen(body.betrag)
+    : bisher ? bisher.betrag_rappen + bisher.privat_rappen : null;
+  if (total === null || total <= 0) {
+    return { fehler: 'Bitte einen Betrag groesser als 0 angeben (z.B. 12.50).' };
+  }
+  let privat = bisher ? bisher.privat_rappen : 0;
+  if (body?.privat !== undefined) {
+    const roh = String(body.privat ?? '').trim();
+    privat = roh === '' ? 0 : zuRappen(roh);
+    if (privat === null || privat < 0) return { fehler: 'Ungueltiger Privatanteil.' };
+  }
+  if (zahlungsart !== 'privat') privat = 0;
+  if (privat >= total) {
+    return { fehler: 'Der Privatanteil muss kleiner sein als der ganze Beleg.' };
+  }
+  return { cevi: total - privat, privat };
+}
+
 // ---------------------------------------------------------------- Anlegen
 
 // Die Nummer zaehlt pro Kasse und Jahr nach Datum: der aelteste Beleg ist
@@ -131,10 +159,10 @@ router.post('/', belegUpload.array('dateien', 8), async (req, res) => {
   const datum = String(req.body?.datum || '').slice(0, 10);
   if (!istDatum(datum)) return res.status(400).json({ fehler: 'Bitte ein gueltiges Datum angeben.' });
 
-  const betrag = zuRappen(req.body?.betrag);
-  if (betrag === null || betrag <= 0) {
-    return res.status(400).json({ fehler: 'Bitte einen Betrag groesser als 0 angeben (z.B. 12.50).' });
-  }
+  const zahlungsartVorab = ZAHLUNGSARTEN.includes(req.body?.zahlungsart) ? req.body.zahlungsart : 'privat';
+  const betraege = betraegeLesen(req.body, zahlungsartVorab);
+  if (betraege.fehler) return res.status(400).json({ fehler: betraege.fehler });
+  const betrag = betraege.cevi;
   const beschreibung = String(req.body?.beschreibung || '').trim();
   if (beschreibung.length < 2) {
     return res.status(400).json({ fehler: 'Bitte kurz beschreiben, wofuer der Beleg ist.' });
@@ -151,12 +179,12 @@ router.post('/', belegUpload.array('dateien', 8), async (req, res) => {
   const info = db
     .prepare(
       `INSERT INTO belege
-         (kasse_id, jahr, nummer, datum, betrag_rappen, beschreibung, haendler,
+         (kasse_id, jahr, nummer, datum, betrag_rappen, privat_rappen, beschreibung, haendler,
           zahlungsart, person, notiz, geraet, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'offen')`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'offen')`
     )
     .run(
-      kasse.id, jahr, nummer, datum, betrag, beschreibung.slice(0, 500),
+      kasse.id, jahr, nummer, datum, betrag, betraege.privat, beschreibung.slice(0, 500),
       String(req.body?.haendler || '').trim().slice(0, 160) || null,
       zahlungsart, person || null,
       String(req.body?.notiz || '').trim().slice(0, 1000) || null,
@@ -195,8 +223,10 @@ router.patch('/:id', (req, res) => {
   const datum = req.body?.datum !== undefined ? String(req.body.datum).slice(0, 10) : beleg.datum;
   if (!istDatum(datum)) return res.status(400).json({ fehler: 'Bitte ein gueltiges Datum angeben.' });
 
-  const betrag = req.body?.betrag !== undefined ? zuRappen(req.body.betrag) : beleg.betrag_rappen;
-  if (betrag === null || betrag <= 0) return res.status(400).json({ fehler: 'Ungueltiger Betrag.' });
+  const neueZahlungsart = ZAHLUNGSARTEN.includes(req.body?.zahlungsart) ? req.body.zahlungsart : beleg.zahlungsart;
+  const betraege = betraegeLesen(req.body, neueZahlungsart, beleg);
+  if (betraege.fehler) return res.status(400).json({ fehler: betraege.fehler });
+  const betrag = betraege.cevi;
 
   const beschreibung = String(req.body?.beschreibung ?? beleg.beschreibung).trim();
   if (beschreibung.length < 2) {
@@ -209,7 +239,7 @@ router.patch('/:id', (req, res) => {
   if (beleg.rueckerstattung_id) {
     if (betrag !== beleg.betrag_rappen) {
       return res.status(400).json({
-        fehler: 'Dieser Beleg ist schon ausbezahlt. Der Betrag laesst sich nicht mehr aendern.'
+        fehler: 'Dieser Beleg ist schon ausbezahlt. Der Cevi-Betrag laesst sich nicht mehr aendern.'
       });
     }
     if (neueKasseId !== beleg.kasse_id) {
@@ -240,7 +270,7 @@ router.patch('/:id', (req, res) => {
 
   db.prepare(
     `UPDATE belege SET kasse_id = ?, jahr = ?, nummer = ?, datum = ?, betrag_rappen = ?,
-            beschreibung = ?, haendler = ?, zahlungsart = ?, person = ?, notiz = ?
+            privat_rappen = ?, beschreibung = ?, haendler = ?, zahlungsart = ?, person = ?, notiz = ?
       WHERE id = ?`
   ).run(
     neueKasseId,
@@ -248,9 +278,10 @@ router.patch('/:id', (req, res) => {
     vorlaeufig,
     datum,
     betrag,
+    betraege.privat,
     beschreibung.slice(0, 500),
     req.body?.haendler !== undefined ? (String(req.body.haendler).trim().slice(0, 160) || null) : beleg.haendler,
-    ZAHLUNGSARTEN.includes(req.body?.zahlungsart) ? req.body.zahlungsart : beleg.zahlungsart,
+    neueZahlungsart,
     req.body?.person !== undefined ? (String(req.body.person).trim().slice(0, 120) || null) : beleg.person,
     req.body?.notiz !== undefined ? (String(req.body.notiz).trim().slice(0, 1000) || null) : beleg.notiz,
     beleg.id

@@ -654,3 +654,13 @@ table.buch tbody tr:hover { background: var(--flaeche-leise); }
   font-weight: 700;
   padding: 0 6px;
 }
+
+/* ------------------------------------------------ Privatanteil */
+.privat-rechnung { margin: -4px 0 12px; }
+.privat-rechnung.warnung { color: var(--rot); font-weight: 600; }
+.privat-notiz {
+  font-size: .78rem;
+  font-weight: 500;
+  color: var(--text-leise);
+  text-align: right;
+}

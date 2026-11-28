@@ -180,6 +180,61 @@ function personWahl(vorgabe = '', beschriftung = 'Ausgelegt von') {
   };
 }
 
+// ---------------------------------------------------------- Privatanteil
+
+/** Betrag aus einem Eingabefeld in Rappen, wie der Server ihn liest. */
+function eingabeRappen(text) {
+  const sauber = String(text || '').replace(/[\s'’]/g, '').replace(/\.-$/, '').replace(',', '.');
+  if (!/^\d+(\.\d{0,2})?$/.test(sauber)) return null;
+  return Math.round(Number(sauber) * 100);
+}
+
+/**
+ * Feld "davon privat": Wer beim Cevi-Einkauf auch etwas fuer sich kauft,
+ * gibt den ganzen Betrag laut Kassenzettel ein und hier, was privat war.
+ * In die Kasse zaehlt nur der Rest. Nur bei "privat ausgelegt" sichtbar.
+ */
+function privatFeld(vorgabeRappen = 0, gesperrt = false) {
+  const feld = el('input', {
+    name: 'privat', inputmode: 'decimal', placeholder: '0.00', disabled: gesperrt,
+    value: vorgabeRappen ? (vorgabeRappen / 100).toFixed(2) : ''
+  });
+  const rechnung = el('p', { class: 'hinweis privat-rechnung' });
+  const zeile = el('div', {}, [
+    el('label', { text: 'Davon privat CHF (freiwillig)' }, [feld]),
+    rechnung
+  ]);
+
+  return {
+    zeile,
+    /** Haengt das Feld an Betrag und Zahlungsart des Formulars. */
+    verbinden(formular) {
+      const betrag = formular.querySelector('[name="betrag"]');
+      const zahlungsart = formular.querySelector('[name="zahlungsart"]');
+      function auffrischen() {
+        zeile.hidden = zahlungsart && zahlungsart.value !== 'privat';
+        const total = eingabeRappen(betrag.value);
+        const privat = eingabeRappen(feld.value) || 0;
+        if (!privat || total === null) {
+          rechnung.textContent = 'Hast du beim Einkauf auch etwas für dich gekauft? Den ganzen Betrag '
+            + 'laut Kassenzettel oben eintragen und hier, was davon privat war.';
+          rechnung.classList.remove('warnung');
+        } else if (privat >= total) {
+          rechnung.textContent = 'Der Privatanteil muss kleiner sein als der ganze Beleg.';
+          rechnung.classList.add('warnung');
+        } else {
+          rechnung.textContent = `Für die Kasse zählen CHF ${chf(total - privat)} `
+            + `(Beleg ${chf(total)} minus privat ${chf(privat)}).`;
+          rechnung.classList.remove('warnung');
+        }
+      }
+      for (const knoten of [betrag, feld]) knoten.addEventListener('input', auffrischen);
+      zahlungsart?.addEventListener('change', auffrischen);
+      auffrischen();
+    }
+  };
+}
+
 // ------------------------------------------------------- Zahlungsangaben
 
 /**
@@ -1166,7 +1221,12 @@ function belegZeile(beleg, kasseId) {
       el('div', { class: 'unter', text: [datum(beleg.datum), beleg.person, beleg.haendler].filter(Boolean).join(' · ') }),
       el('div', { class: 'schilder' }, [schild])
     ]),
-    el('div', { class: 'beleg-betrag', text: `CHF ${chf(beleg.betrag_rappen)}` })
+    el('div', { class: 'beleg-betrag' }, [
+      `CHF ${chf(beleg.betrag_rappen)}`,
+      beleg.privat_rappen
+        ? el('div', { class: 'privat-notiz', text: `ohne ${chf(beleg.privat_rappen)} privat` })
+        : null
+    ])
   ]);
 }
 
@@ -1195,7 +1255,14 @@ async function belegDialog(id, kasseId) {
   const inhalt = el('div', {}, [
     ...bilder,
     el('dl', { class: 'daten-liste' }, [
-      el('dt', { text: 'Betrag' }), el('dd', { text: `CHF ${chf(beleg.betrag_rappen)}` }),
+      el('dt', { text: beleg.privat_rappen ? 'Für Cevi' : 'Betrag' }),
+      el('dd', { text: `CHF ${chf(beleg.betrag_rappen)}` }),
+      beleg.privat_rappen ? el('dt', { text: 'Laut Beleg' }) : null,
+      beleg.privat_rappen
+        ? el('dd', {
+            text: `CHF ${chf(beleg.betrag_rappen + beleg.privat_rappen)}, davon privat CHF ${chf(beleg.privat_rappen)}`
+          })
+        : null,
       el('dt', { text: 'Nummer' }), el('dd', { text: `Nr. ${beleg.nummer} (${beleg.jahr})` }),
       el('dt', { text: 'Datum' }), el('dd', { text: datum(beleg.datum) }),
       el('dt', { text: 'Kasse' }), el('dd', { text: beleg.kasse_name }),
@@ -1343,18 +1410,20 @@ async function belegBearbeiten(beleg) {
       }))
   );
 
+  const privat = privatFeld(beleg.privat_rappen || 0, ausbezahlt);
   const formular = el('form', {}, [
     el('div', { class: 'feld-paar' }, [
-      el('label', { text: 'Betrag CHF' }, [
+      el('label', { text: 'Betrag laut Beleg CHF' }, [
         el('input', {
           name: 'betrag', inputmode: 'decimal', required: true, disabled: ausbezahlt,
-          value: (beleg.betrag_rappen / 100).toFixed(2)
+          value: ((beleg.betrag_rappen + (beleg.privat_rappen || 0)) / 100).toFixed(2)
         })
       ]),
       el('label', { text: 'Einkaufsdatum' }, [
         el('input', { name: 'datum', type: 'date', value: beleg.datum, required: true })
       ])
     ]),
+    privat.zeile,
     el('label', { text: 'Wofür war das?' }, [
       el('input', { name: 'beschreibung', value: beleg.beschreibung, required: true })
     ]),
@@ -1412,6 +1481,8 @@ async function belegBearbeiten(beleg) {
       }
     }
   });
+
+  privat.verbinden(formular);
 
   dialogZeigen(`Beleg Nr. ${beleg.nummer} bearbeiten`, formular, [
     el('button', { class: 'knopf', text: 'Abbrechen', onclick: dialogSchliessen }),
@@ -1624,6 +1695,7 @@ async function neuerBelegAnsicht(kasseVorgabe) {
   });
 
   const senden = el('button', { class: 'knopf primaer breit', type: 'submit', text: 'Beleg einreichen' });
+  const neuPrivat = privatFeld();
 
   const formular = el('form', {
     onsubmit: async (ereignis) => {
@@ -1656,13 +1728,14 @@ async function neuerBelegAnsicht(kasseVorgabe) {
     ]),
     vorschau,
     el('div', { class: 'feld-paar', style: 'margin-top: 16px' }, [
-      el('label', { text: 'Betrag CHF' }, [
+      el('label', { text: 'Betrag laut Beleg CHF' }, [
         el('input', { name: 'betrag', inputmode: 'decimal', placeholder: '12.50', required: true, autofocus: true })
       ]),
       el('label', { text: 'Einkaufsdatum' }, [
         el('input', { name: 'datum', type: 'date', value: heute(), required: true })
       ])
     ]),
+    neuPrivat.zeile,
     el('label', { text: 'Wofür war das?' }, [
       el('input', { name: 'beschreibung', placeholder: 'z.B. Znüni Samstagsprogramm', required: true })
     ]),
@@ -1678,6 +1751,8 @@ async function neuerBelegAnsicht(kasseVorgabe) {
     el('p', { class: 'hinweis', text: 'Die Belegnummer vergibt die App beim Speichern – du musst nichts mehr von Hand nummerieren.' }),
     senden
   ]);
+
+  neuPrivat.verbinden(formular);
 
   return [
     el('div', { class: 'seiten-kopf' }, [

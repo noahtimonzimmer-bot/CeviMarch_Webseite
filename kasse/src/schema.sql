@@ -113,7 +113,10 @@ CREATE TABLE IF NOT EXISTS belege (
   jahr               INTEGER NOT NULL,
   nummer             INTEGER NOT NULL,          -- fortlaufend pro Kasse und Jahr
   datum              TEXT    NOT NULL,          -- Einkaufsdatum, ISO: YYYY-MM-DD
-  betrag_rappen      INTEGER NOT NULL CHECK (betrag_rappen > 0),
+  betrag_rappen      INTEGER NOT NULL CHECK (betrag_rappen > 0),  -- nur der Cevi-Anteil
+  -- Hat jemand beim Cevi-Einkauf auch Privates gekauft, steht hier, was das
+  -- gekostet hat. Betrag laut Kassenzettel = betrag_rappen + privat_rappen.
+  privat_rappen      INTEGER NOT NULL DEFAULT 0 CHECK (privat_rappen >= 0),
   beschreibung       TEXT    NOT NULL,
   haendler           TEXT,
   zahlungsart        TEXT    NOT NULL DEFAULT 'privat'
