@@ -58,6 +58,8 @@ function darfSehen(req, beleg) {
  * geprueft ist - danach gilt er als gebucht.
  */
 function darfBearbeiten(req, beleg) {
+  // Der Vereinskassier sieht alles, aendert aber nichts - er kontrolliert.
+  if (req.rolle === 'kassier') return false;
   if (darfBuchen(req, beleg.kasse_id)) return true;
   return darfSehen(req, beleg) && beleg.status === 'offen';
 }

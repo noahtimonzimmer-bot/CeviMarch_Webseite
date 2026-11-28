@@ -195,6 +195,18 @@ E-Mail anmelden und unter *Mein Konto* ein eigenes Passwort setzen.
 
 Datenbank und Fotos liegen in `kasse/data/` (nicht im Git).
 
+### Tests
+
+```bash
+npm test            # alle Testdateien
+npm test -- privat  # nur Dateien, deren Name "privat" enthaelt
+```
+
+Jede Datei in `test/*.test.mjs` bekommt einen eigenen Server mit leerer
+Datenbank in einem Temp-Ordner. Die echten Daten werden nie angefasst, alle
+Namen, Mails und die IBAN in den Tests sind erfunden. Vor jedem
+Veröffentlichen laufen lassen.
+
 ---
 
 ## Auf dem VPS betreiben
